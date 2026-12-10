@@ -1,0 +1,14 @@
+[Unit]
+Description=LightFlow lighting control
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+User=lightflow
+Environment=LIGHTFLOW_DATA=/var/lib/lightflow
+ExecStart=/opt/lightflow/venv/bin/lightflow --host 0.0.0.0 --port 8080
+Restart=on-failure
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target

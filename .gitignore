@@ -1,0 +1,6 @@
+node_modules/
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
+backend/lightflow/static/
