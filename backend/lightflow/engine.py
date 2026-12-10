@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+import random
 import time
 from pathlib import Path
 
@@ -13,7 +14,7 @@ from . import outputs as out_mod
 from .audio import AudioAnalyzer, AudioCapture, empty_features
 from .discovery import Discovery
 from .effects import SceneRuntime
-from .models import Scene
+from .models import Playlist, Scene
 from .network import find_interface
 from .presets import PRESETS
 from .store import Store
@@ -37,6 +38,16 @@ class Engine:
         self.runtime: SceneRuntime | None = None
         self.scene: Scene | None = None
         self.blackout = False
+        self.preview_scene: Scene | None = None
+        self.preview_runtime: SceneRuntime | None = None
+        self.pframe = np.zeros((0, 3))
+        self.preview = np.zeros((0, 3), dtype=np.uint8)
+        self.playlist_id: str | None = None
+        self.pl_order: list[int] = []
+        self.pl_pos = 0
+        self.pl_started = 0.0
+        self.pl_beats = 0
+        self.state_dirty = False
         self.outputs: dict[str, out_mod.Output] = {}
         self.plan: dict[tuple[str, str], dict] = {}
         self.frame = np.zeros((0, 3), dtype=np.uint8)
@@ -70,6 +81,10 @@ class Engine:
         self.plan = plan
         if self.scene is not None:
             self.runtime = SceneRuntime(self.scene, self.vps)
+        self.pframe = np.zeros((self.vps.total, 3))
+        self.preview = np.zeros((self.vps.total, 3), dtype=np.uint8)
+        if self.preview_scene is not None:
+            self.preview_runtime = SceneRuntime(self.preview_scene, self.vps)
 
     def apply_settings(self, restart_discovery: bool = True) -> None:
         st = self.store.settings
@@ -95,10 +110,99 @@ class Engine:
             self.capture.stop()
             self.capture.device_id = None
 
-    def activate(self, scene: Scene) -> None:
+    def find_scene(self, scene_id: str) -> Scene | None:
+        return next((p for p in PRESETS if p.id == scene_id), None) or self.store.get("scenes", scene_id)
+
+    def activate(self, scene: Scene, keep_blackout: bool = False) -> None:
         self.scene = scene.model_copy(deep=True)
         self.runtime = SceneRuntime(self.scene, self.vps)
-        self.blackout = False
+        if not keep_blackout:
+            self.blackout = False
+
+    def set_preview(self, scene: Scene | None) -> None:
+        self.preview_scene = scene.model_copy(deep=True) if scene else None
+        self.preview_runtime = SceneRuntime(self.preview_scene, self.vps) if scene else None
+
+    # ----- playlists -----------------------------------------------------------
+    def play_playlist(self, pl: Playlist) -> bool:
+        items = [i for i in pl.items if self.find_scene(i.scene_id)]
+        if not items:
+            return False
+        self.playlist_id = pl.id
+        self.pl_order = list(range(len(pl.items)))
+        if pl.shuffle:
+            random.shuffle(self.pl_order)
+        self.pl_pos = -1
+        self._pl_goto(0, 1, keep_blackout=False)
+        return True
+
+    def stop_playlist(self) -> None:
+        self.playlist_id = None
+        self.state_dirty = True
+
+    def _pl_goto(self, pos: int, direction: int, keep_blackout: bool = True) -> None:
+        pl = self.store.get("playlists", self.playlist_id) if self.playlist_id else None
+        if pl is None or not pl.items:
+            self.playlist_id = None
+            return
+        n = len(self.pl_order)
+        for _ in range(n):
+            if pos >= n or pos < 0:
+                if not pl.loop:
+                    self.playlist_id = None
+                    self.state_dirty = True
+                    return
+                pos %= n
+            item = pl.items[self.pl_order[pos]] if self.pl_order[pos] < len(pl.items) else None
+            scene = self.find_scene(item.scene_id) if item else None
+            if scene is not None:
+                self.pl_pos = pos
+                self.pl_started = time.monotonic()
+                self.pl_beats = 0
+                self.activate(scene, keep_blackout=keep_blackout)
+                self.store.update_settings(active_scene=self.scene)
+                self.state_dirty = True
+                return
+            pos += direction
+        self.playlist_id = None
+
+    def pl_step(self, direction: int) -> None:
+        if self.playlist_id:
+            self._pl_goto(self.pl_pos + direction, direction)
+
+    def _pl_item(self):
+        pl = self.store.get("playlists", self.playlist_id) if self.playlist_id else None
+        if pl is None or not 0 <= self.pl_pos < len(self.pl_order):
+            return None, None
+        i = self.pl_order[self.pl_pos]
+        return pl, (pl.items[i] if i < len(pl.items) else None)
+
+    def _pl_tick(self, now: float) -> None:
+        pl, item = self._pl_item()
+        if item is None:
+            if self.playlist_id:
+                self.stop_playlist()
+            return
+        if self.features.get("beat"):
+            self.pl_beats += 1
+        elapsed = now - self.pl_started
+        if item.unit == "beats":
+            # without audio assume 120 BPM
+            done = self.pl_beats >= item.duration if self.capture.running else elapsed >= item.duration * 0.5
+        else:
+            done = elapsed >= item.duration
+        if done:
+            self.pl_step(1)
+
+    def playlist_status(self) -> dict | None:
+        pl, item = self._pl_item()
+        if pl is None or item is None:
+            return None
+        if item.unit == "beats":
+            remaining = max(0, item.duration - self.pl_beats) if self.capture.running else max(0.0, item.duration * 0.5 - (time.monotonic() - self.pl_started)) * 2
+        else:
+            remaining = max(0.0, item.duration - (time.monotonic() - self.pl_started))
+        return {"id": pl.id, "name": pl.name, "index": self.pl_pos, "count": len(self.pl_order), "unit": item.unit, "remaining": round(remaining, 1)}
 
     # ----- loop ------------------------------------------------------------
     def tick(self, now: float, dt: float) -> None:
@@ -109,6 +213,13 @@ class Engine:
             self.features = self.analyzer.analyze(now)
         else:
             self.features = empty_features()
+        if self.playlist_id:
+            self._pl_tick(now)
+        if self.preview_runtime is not None and self.vps.total:
+            if len(self.pframe) != self.vps.total:
+                self.pframe = np.zeros((self.vps.total, 3))
+            self.preview_runtime.render(self.pframe, self.features, dt, now)
+            self.preview = (np.clip(self.pframe, 0, 1) * 255 + 0.5).astype(np.uint8)
         if self.runtime is not None and self.vps.total:
             self.runtime.render(self.fframe, self.features, dt, now)
             self.fframe *= self.store.settings.master_brightness
@@ -159,6 +270,10 @@ class Engine:
             try:
                 self.tick(now, dt)
                 n += 1
+                if self.state_dirty:
+                    self.state_dirty = False
+                    self.store.revision += 1
+                    await self.broadcast({"type": "state", "rev": self.store.revision})
                 if n % 2 == 0:
                     await self.broadcast()
             except Exception:
@@ -183,7 +298,11 @@ class Engine:
                 "fps": round(self.fps, 1),
                 "scene": self.scene.id if self.scene else None,
                 "blackout": self.blackout,
+                "playlist": self.playlist_status(),
             }
+            if self.preview_runtime is not None:
+                message["preview"] = base64.b64encode(self.preview.tobytes()).decode()
+                message["preview_scene"] = self.preview_scene.id
         dead = []
         for ws in list(self.clients):
             try:

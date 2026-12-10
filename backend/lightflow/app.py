@@ -75,6 +75,8 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
             "paths": [p.model_dump() for p in store.list("paths")],
             "scenes": [s.model_dump() for s in store.list("scenes")],
             "presets": [p.model_dump() for p in PRESETS],
+            "playlists": [p.model_dump() for p in store.list("playlists")],
+            "playlist": engine.playlist_status(),
             "active_scene": engine.scene.model_dump() if engine.scene else None,
             "blackout": engine.blackout,
             "output_error": engine.output_error,
@@ -181,13 +183,14 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
 
     # ---- scenes / live control ------------------------------------------------
     def find_scene(scene_id: str) -> Scene:
-        s = next((p for p in PRESETS if p.id == scene_id), None) or store.get("scenes", scene_id)
+        s = engine.find_scene(scene_id)
         if s is None:
             raise HTTPException(404, "scene not found")
         return s
 
     @app.post("/api/scenes/{scene_id}/activate")
     async def activate(scene_id: str):
+        engine.stop_playlist()
         engine.activate(find_scene(scene_id))
         store.update_settings(active_scene=engine.scene)
         await changed()
@@ -196,10 +199,46 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     @app.put("/api/live/scene")
     async def live_scene(scene: Scene):
         """Apply an edited (unsaved) scene to the output immediately."""
+        engine.stop_playlist()
         engine.activate(scene)
         store.update_settings(active_scene=engine.scene)
         await engine.broadcast({"type": "state", "rev": store.revision})
         return engine.scene.model_dump()
+
+    @app.post("/api/scenes/{scene_id}/preview")
+    async def preview(scene_id: str):
+        engine.set_preview(find_scene(scene_id))
+        return {"preview": scene_id}
+
+    @app.delete("/api/preview")
+    async def preview_clear():
+        engine.set_preview(None)
+        return {"ok": True}
+
+    @app.post("/api/playlists/stop")
+    async def playlist_stop():
+        engine.stop_playlist()
+        await engine.broadcast({"type": "state", "rev": store.revision})
+        return {"ok": True}
+
+    @app.post("/api/playlists/next")
+    async def playlist_next():
+        engine.pl_step(1)
+        return {"ok": True}
+
+    @app.post("/api/playlists/prev")
+    async def playlist_prev():
+        engine.pl_step(-1)
+        return {"ok": True}
+
+    @app.post("/api/playlists/{pl_id}/play")
+    async def playlist_play(pl_id: str):
+        pl = store.get("playlists", pl_id)
+        if pl is None:
+            raise HTTPException(404)
+        if not engine.play_playlist(pl):
+            raise HTTPException(400, "playlist has no valid scenes")
+        return engine.playlist_status()
 
     @app.post("/api/live")
     async def live(body: LiveBody):

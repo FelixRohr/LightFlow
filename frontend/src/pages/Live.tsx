@@ -125,9 +125,11 @@ export default function Live() {
   const [name, setName] = useState("");
   const timer = useRef<number>(0);
 
+  const activeId = state?.active_scene?.id;
   useEffect(() => {
-    if (!scene && state?.active_scene) setScene(state.active_scene);
-  }, [state, scene]);
+    // follow scene changes triggered elsewhere (console, playlist)
+    if (state?.active_scene && state.active_scene.id !== scene?.id) setScene(state.active_scene);
+  }, [state, scene, activeId]);
 
   const push = useCallback((s: Scene) => {
     setScene(s);
@@ -146,7 +148,7 @@ export default function Live() {
       <section>
         <div className="label mb-2">Quick Presets</div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
-          {state.presets.map((p) => (
+          {state.presets.filter((p) => p.category === "Quick").map((p) => (
             <button key={p.id} onClick={() => activate(p.id)} className={`btn h-16 text-base ${state.active_scene?.id === p.id && scene.id === p.id ? "btn-primary" : ""} ${p.id === "black" ? "border border-slate-600" : ""}`}>
               {p.name}
             </button>
@@ -212,7 +214,7 @@ export default function Live() {
             <input className="field" placeholder="Name" value={name} onChange={(ev) => setName(ev.target.value)} />
             <button className="btn btn-primary" disabled={!name.trim()} onClick={async () => {
               const { id: _id, builtin: _b, ...rest } = scene;
-              await api.post("/api/scenes", { ...rest, name: name.trim() });
+              await api.post("/api/scenes", { ...rest, name: name.trim(), category: "Eigene" });
               setName("");
               refresh();
             }}>Speichern</button>

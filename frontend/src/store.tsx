@@ -1,10 +1,21 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api } from "./api";
-import type { AppState, Audio, Catalog, Geometry } from "./types";
+import type { AppState, Audio, Catalog, Geometry, PlaylistStatus } from "./types";
+
+function decode(b64: string, into: Uint8Array | null): Uint8Array {
+  const bin = atob(b64);
+  const out = into && into.length === bin.length ? into : new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
 
 /** Live telemetry (30 Hz) is kept outside React state so canvases/3D can subscribe cheaply. */
 class LiveStore {
-  frame = new Uint8Array(0);
+  frame: Uint8Array = new Uint8Array(0);
+  preview: Uint8Array | null = null;
+  playlist: PlaylistStatus | null = null;
+  sceneId: string | null = null;
+  blackout = false;
   audio: Audio | null = null;
   fps = 0;
   version = 0;
@@ -61,9 +72,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ws.onmessage = (ev) => {
         const m = JSON.parse(ev.data);
         if (m.type === "frame") {
-          const bin = atob(m.frame);
-          if (live.frame.length !== bin.length) live.frame = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) live.frame[i] = bin.charCodeAt(i);
+          live.frame = decode(m.frame, live.frame);
+          live.preview = m.preview ? decode(m.preview, live.preview) : null;
+          live.playlist = m.playlist ?? null;
+          live.sceneId = m.scene ?? null;
+          live.blackout = !!m.blackout;
           live.audio = m.audio;
           live.fps = m.fps;
           live.emit();

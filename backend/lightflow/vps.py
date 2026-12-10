@@ -26,6 +26,16 @@ def _polyline(points: np.ndarray, n: int, closed: bool = False) -> np.ndarray:
     return np.stack([np.interp(s, cum, points[:, d]) for d in range(points.shape[1])], axis=1)
 
 
+def rotation_matrix(rx: float, ry: float, rz: float) -> np.ndarray:
+    """R = Rz * Ry * Rx (degrees); identical to three.js Euler order 'ZYX'."""
+    ax, ay, az = np.deg2rad([rx, ry, rz])
+    cx, sx, cy, sy, cz, sz = np.cos(ax), np.sin(ax), np.cos(ay), np.sin(ay), np.cos(az), np.sin(az)
+    rx_ = np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]])
+    ry_ = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]])
+    rz_ = np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]])
+    return rz_ @ ry_ @ rx_
+
+
 def segment_positions(seg: Segment) -> np.ndarray:
     """World positions (n,3) of the physical pixels in physical order."""
     n = seg.pixel_count
@@ -37,13 +47,8 @@ def segment_positions(seg: Segment) -> np.ndarray:
         local = _polyline(np.array(seg.points, dtype=float)[:, :2], n)
     else:
         local = _polyline(np.array([[0, 0], [seg.length, 0]], dtype=float), n)
-    local = local * seg.scale
-    a = np.deg2rad(seg.rotation)
-    c, s = np.cos(a), np.sin(a)
-    x = local[:, 0] * c - local[:, 1] * s
-    y = local[:, 0] * s + local[:, 1] * c
-    out = np.stack([x, y, np.zeros(n)], axis=1)
-    return out + np.array(seg.position, dtype=float)
+    local3 = np.column_stack([local * seg.scale, np.zeros(n)])
+    return local3 @ rotation_matrix(seg.rotation_x, seg.rotation_y, seg.rotation).T + np.array(seg.position, dtype=float)
 
 
 @dataclass

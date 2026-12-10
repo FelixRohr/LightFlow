@@ -32,7 +32,9 @@ class Segment(BaseModel):
     start_channel: int = Field(default=1, ge=1, le=512)
     pixel_count: int = Field(default=10, ge=1, le=100000)
     direction: Literal["forward", "reverse"] = "forward"
-    rotation: float = 0.0  # degrees around the vertical axis of the 2D plan
+    rotation: float = 0.0  # yaw, degrees around the vertical (Z) axis
+    rotation_x: float = 0.0  # roll, degrees around the strip's own X axis
+    rotation_y: float = 0.0  # pitch, degrees; -90 = standing upright, +90 = hanging down
     position: list[float] = Field(default_factory=lambda: [0.0, 0.0, 0.0], min_length=3, max_length=3)
     scale: float = Field(default=1.0, gt=0)
     shape: Literal["linear", "rectangle", "custom"] = "linear"
@@ -88,6 +90,8 @@ class Scene(BaseModel):
     speed: float = Field(default=1.0, ge=0, le=8)
     targets: list[Target] = Field(default_factory=lambda: [Target()])
     builtin: bool = False
+    category: str = "Eigene"
+    description: str = ""
 
 
 class Settings(BaseModel):
@@ -96,3 +100,17 @@ class Settings(BaseModel):
     fps: int = Field(default=60, ge=30, le=60)
     master_brightness: float = Field(default=1.0, ge=0, le=1)
     active_scene: Scene | None = None
+
+
+class PlaylistItem(BaseModel):
+    scene_id: str  # preset id or stored scene id
+    duration: float = Field(default=30.0, gt=0)
+    unit: Literal["seconds", "beats"] = "seconds"
+
+
+class Playlist(BaseModel):
+    id: str = Field(default_factory=new_id)
+    name: str
+    items: list[PlaylistItem] = Field(default_factory=list)
+    loop: bool = True
+    shuffle: bool = False

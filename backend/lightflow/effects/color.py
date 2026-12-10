@@ -76,3 +76,77 @@ class Custom(Layer):
         a = np.array(ctx.colors[0] if ctx.colors else (1, 1, 1))
         b = np.array(ctx.colors[1] if len(ctx.colors) > 1 else a)
         return (a + (b - a) * _tri(p)[:, None]) * v[:, None]
+
+
+def _lin(p: np.ndarray, a, b) -> np.ndarray:
+    return np.array(a) + (np.array(b) - np.array(a)) * np.clip(p, 0, 1)[:, None]
+
+
+@register("color", "gradient", "Gradient (scene colours)")
+class Gradient(Layer):
+    def render(self, p, v, ctx: Ctx):
+        a = ctx.colors[0] if ctx.colors else (0, 1, 0)
+        b = ctx.colors[1] if len(ctx.colors) > 1 else (1, 0, 0)
+        return _lin(p, a, b) * v[:, None]
+
+
+@register("color", "mono", "Mono (scene colour 1)")
+class Mono(Layer):
+    def render(self, p, v, ctx: Ctx):
+        return np.array(ctx.colors[0] if ctx.colors else (1, 1, 1)) * v[:, None]
+
+
+@register("color", "ocean", "Ocean")
+class Ocean(Layer):
+    def render(self, p, v, ctx: Ctx):
+        return palette(_tri(p), [(0, 0.05, 0.4), (0, 0.5, 0.9), (0, 0.9, 0.8), (0.8, 1, 1)]) * v[:, None]
+
+
+@register("color", "aurora", "Aurora")
+class Aurora(Layer):
+    def render(self, p, v, ctx: Ctx):
+        return palette(p, [(0, 1, 0.35), (0, 0.7, 1), (0.55, 0.1, 1)], cyclic=True) * v[:, None]
+
+
+@register("color", "sunset", "Sunset")
+class Sunset(Layer):
+    def render(self, p, v, ctx: Ctx):
+        return palette(_tri(p), [(1, 0.1, 0), (1, 0.35, 0.1), (0.9, 0.1, 0.5), (0.3, 0, 0.5)]) * v[:, None]
+
+
+@register("color", "ice", "Ice")
+class Ice(Layer):
+    def render(self, p, v, ctx: Ctx):
+        return palette(_tri(p), [(0.7, 0.9, 1), (0.2, 0.6, 1), (1, 1, 1)]) * v[:, None]
+
+
+@register("color", "neon", "Neon")
+class Neon(Layer):
+    def render(self, p, v, ctx: Ctx):
+        return palette(p, [(1, 0, 0.6), (0, 1, 1), (0.6, 0, 1)], cyclic=True) * v[:, None]
+
+
+@register("color", "candy", "Candy")
+class Candy(Layer):
+    def render(self, p, v, ctx: Ctx):
+        return palette(p, [(1, 0.4, 0.7), (0.4, 0.9, 1), (1, 1, 0.5), (0.7, 0.5, 1)], cyclic=True) * v[:, None]
+
+
+@register("color", "red_blue", "Red / Blue")
+class RedBlue(Layer):
+    def render(self, p, v, ctx: Ctx):
+        c = np.where((p % 1.0 < 0.5)[:, None], np.array([1.0, 0, 0]), np.array([0, 0.2, 1.0]))
+        return c * v[:, None]
+
+
+@register("color", "beat_rainbow", "Beat Rainbow", {"jump": param(0.12, 0.02, 0.5, "Farbsprung pro Beat")})
+class BeatRainbow(Layer):
+    def __init__(self, n, params=None):
+        super().__init__(n, params)
+        self.target = self.cur = 0.0
+
+    def render(self, p, v, ctx: Ctx):
+        if ctx.audio.get("beat"):
+            self.target += self.p["jump"]
+        self.cur += (self.target - self.cur) * min(1.0, ctx.dt * 10)
+        return hsv(p * 0.5 + self.cur) * v[:, None]

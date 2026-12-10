@@ -7,7 +7,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from .models import Device, Group, Scene, Segment, Settings, VPath
+from .models import Device, Group, Playlist, Scene, Segment, Settings, VPath
 
 COLLECTIONS: dict[str, type] = {
     "devices": Device,
@@ -15,6 +15,7 @@ COLLECTIONS: dict[str, type] = {
     "groups": Group,
     "paths": VPath,
     "scenes": Scene,
+    "playlists": Playlist,
 }
 
 

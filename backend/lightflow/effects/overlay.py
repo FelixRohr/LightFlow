@@ -44,3 +44,16 @@ class Strobe(Layer):
         if not on:
             return np.zeros_like(rgb)
         return np.ones_like(rgb) if self.p["white"] else rgb
+
+
+@register("overlay", "beat_strobe", "Kick Strobe")
+class BeatStrobe(Layer):
+    def render(self, rgb, ctx: Ctx):
+        return np.ones_like(rgb) if ctx.audio.get("kick_env", 0.0) > 0.75 else rgb
+
+
+@register("overlay", "snare_flash", "Snare Flash", {"amount": param(0.7, 0.1, 1, "Amount")})
+class SnareFlash(Layer):
+    def render(self, rgb, ctx: Ctx):
+        k = min(1.0, ctx.audio.get("snare_env", 0.0) * self.p["amount"])
+        return rgb + (1 - rgb) * k

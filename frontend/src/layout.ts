@@ -26,13 +26,33 @@ export function physicalPositions(s: Segment): P3[] {
   if (s.shape === "rectangle") local = polyline([[0, 0], [s.width, 0], [s.width, s.height], [0, s.height]], n, true);
   else if (s.shape === "custom" && s.points.length >= 2) local = polyline(s.points, n, false);
   else local = polyline([[0, 0], [s.length, 0]], n, false);
-  const a = (s.rotation * Math.PI) / 180;
-  const c = Math.cos(a), si = Math.sin(a);
+  const m = rotMatrix(s.rotation_x ?? 0, s.rotation_y ?? 0, s.rotation);
   return local.map(([x, y]) => {
     x *= s.scale;
     y *= s.scale;
-    return [x * c - y * si + s.position[0], x * si + y * c + s.position[1], s.position[2]] as P3;
+    return [m[0] * x + m[1] * y + s.position[0], m[3] * x + m[4] * y + s.position[1], m[6] * x + m[7] * y + s.position[2]] as P3;
   });
+}
+
+/** R = Rz·Ry·Rx (degrees), row-major 3x3; identical to the backend and three.js Euler 'ZYX'. */
+export function rotMatrix(rxd: number, ryd: number, rzd: number): number[] {
+  const [ax, ay, az] = [rxd, ryd, rzd].map((d) => (d * Math.PI) / 180);
+  const [cx, sx, cy, sy, cz, sz] = [Math.cos(ax), Math.sin(ax), Math.cos(ay), Math.sin(ay), Math.cos(az), Math.sin(az)];
+  return [
+    cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx,
+    sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx,
+    -sy, cy * sx, cy * cx,
+  ];
+}
+
+/** Unrotated, scaled local points (z = 0) - what the 3D editor attaches to a rotating group. */
+export function localPositions(s: Segment): P3[] {
+  const n = s.pixel_count;
+  let local: number[][];
+  if (s.shape === "rectangle") local = polyline([[0, 0], [s.width, 0], [s.width, s.height], [0, s.height]], n, true);
+  else if (s.shape === "custom" && s.points.length >= 2) local = polyline(s.points, n, false);
+  else local = polyline([[0, 0], [s.length, 0]], n, false);
+  return local.map(([x, y]) => [x * s.scale, y * s.scale, 0] as P3);
 }
 
 /** Positions in virtual-pixel order (direction applied). */

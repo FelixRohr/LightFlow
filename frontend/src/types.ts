@@ -19,7 +19,9 @@ export interface Segment {
   start_channel: number;
   pixel_count: number;
   direction: "forward" | "reverse";
-  rotation: number;
+  rotation: number; // yaw (Z)
+  rotation_x: number; // roll
+  rotation_y: number; // pitch: -90 upright, +90 hanging
   position: number[];
   scale: number;
   shape: "linear" | "rectangle" | "custom";
@@ -46,7 +48,13 @@ export interface Scene {
   speed: number;
   targets: Target[];
   builtin: boolean;
+  category: string;
+  description: string;
 }
+
+export interface PlaylistItem { scene_id: string; duration: number; unit: "seconds" | "beats" }
+export interface Playlist { id: string; name: string; items: PlaylistItem[]; loop: boolean; shuffle: boolean }
+export interface PlaylistStatus { id: string; name: string; index: number; count: number; unit: string; remaining: number }
 
 export interface AppState {
   revision: number;
@@ -57,6 +65,8 @@ export interface AppState {
   paths: VPath[];
   scenes: Scene[];
   presets: Scene[];
+  playlists: Playlist[];
+  playlist: PlaylistStatus | null;
   active_scene: Scene | null;
   blackout: boolean;
   output_error: string | null;

@@ -7,9 +7,13 @@ import Mapper from "./pages/Mapper";
 import View3D from "./pages/View3D";
 import Structure from "./pages/Structure";
 import Setup from "./pages/Setup";
+import Console from "./pages/Console";
+import Playlists from "./pages/Playlists";
 
 const TABS = [
   { id: "live", label: "Live", icon: "▶", el: <Live /> },
+  { id: "console", label: "Konsole", icon: "◉", el: <Console /> },
+  { id: "playlists", label: "Playlists", icon: "☰", el: <Playlists /> },
   { id: "mapper", label: "2D Mapper", icon: "▦", el: <Mapper /> },
   { id: "3d", label: "3D", icon: "◈", el: <View3D /> },
   { id: "paths", label: "Pfade & Gruppen", icon: "⇢", el: <Structure /> },

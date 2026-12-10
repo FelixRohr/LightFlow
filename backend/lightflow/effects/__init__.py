@@ -50,7 +50,7 @@ class TargetRuntime:
         for o in self.overlays:
             rgb = o.render(rgb, ctx)
         self.time += dt * 0.5 * self.scene.speed * speed_mul
-        return rgb * self.scene.brightness
+        return np.clip(np.nan_to_num(rgb), 0, 1) * self.scene.brightness
 
 
 class SceneRuntime:
