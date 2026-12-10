@@ -15,5 +15,6 @@ python3 -m venv "$PREFIX/venv"
 id lightflow &>/dev/null || useradd --system --create-home --home-dir /var/lib/lightflow --groups audio lightflow
 install -m 644 "$ROOT/deploy/lightflow.service" /etc/systemd/system/lightflow.service
 systemctl daemon-reload
-systemctl enable --now lightflow
+systemctl enable lightflow
+systemctl restart lightflow
 echo "LightFlow läuft auf http://<host>:8080"
